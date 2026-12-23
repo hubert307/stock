@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>股市四指針圖</title>
+    <script id="hatch-space-target">
+      (() => {
+        const params = new URLSearchParams(location.hash.slice(1));
+        const root = document.documentElement;
+        const target = params.get("hatch_target");
+        if (target === "tv" || target === "charm") root.dataset.hatchTarget = target;
+        const widget = params.get("hatch_view") === "widget";
+        root.dataset.hatchView = widget ? "widget" : "app";
+        if (widget) {
+          root.dataset.hatchWidget = params.get("hatch_widget") || "default";
+          root.dataset.hatchInstance = params.get("hatch_instance") || "";
+          const sizes = ["small", "medium", "large", "watch", "watch_round"];
+          root.dataset.hatchSize = sizes.includes(params.get("hatch_size")) ? params.get("hatch_size") : "small";
+          const style = document.createElement("style");
+          style.textContent = 'html[data-hatch-view="widget"], html[data-hatch-view="widget"] body { background: transparent; }';
+          document.head.prepend(style);
+        }
+      })();
+    </script>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f2f5f8;
+        --card: #ffffff;
+        --ink: #17202a;
+        --muted: #5d6b7a;
+        --faint: #8a97a5;
+        --line: #dde4ec;
+        --track: #e3e9f0;
+        --input-bg: #f7f9fb;
+        --btn-bg: #17202a;
+        --btn-ink: #ffffff;
+        --btn-ghost-ink: #33424f;
+        --ok: #15803d;
+        --warn: #b45309;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1319;
+          --card: #171f28;
+          --ink: #e8eef4;
+          --muted: #a3b1bf;
+          --faint: #75858f;
+          --line: #2a3644;
+          --track: #2a3644;
+          --input-bg: #10171f;
+          --btn-bg: #e8eef4;
+          --btn-ink: #10171f;
+          --btn-ghost-ink: #c4d0dc;
+          --ok: #4ade80;
+          --warn: #fbbf24;
+        }
+      }
+      * { box-sizing: border-box; }
+      html { -webkit-text-size-adjust: 100%; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Segoe UI", system-ui, sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+      }
+      .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 36px; }
+      header.top {
+        display: flex; flex-wrap: wrap; align-items: flex-end;
+        justify-content: space-between; gap: 14px 20px; margin-bottom: 20px;
+      }
+      h1 { font-size: clamp(22px, 4vw, 30px); line-height: 1.25; margin: 0 0 6px; font-weight: 700; letter-spacing: .01em; }
+      .subtitle { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.6; max-width: 640px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+      button {
+        min-height: 40px; padding: 8px 16px; border-radius: 10px;
+        font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+        border: 1px solid transparent;
+      }
+      button.primary { background: var(--btn-bg); color: var(--btn-ink); }
+      button.ghost { background: transparent; color: var(--btn-ghost-ink); border-color: var(--line); }
+      button:disabled { opacity: .55; cursor: default; }
+      button:focus-visible, input:focus-visible { outline: 2px solid #0ea5e9; outline-offset: 2px; }
+      .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+      @media (max-width: 700px) {
+        .grid { grid-template-columns: minmax(0, 1fr); }
+        .wrap { padding: 20px 14px 30px; }
+      }
+      .card {
+        background: var(--card); border: 1px solid var(--line);
+        border-radius: 16px; padding: 18px 20px 16px;
+      }
+      .card-head {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 12px; margin-bottom: 4px;
+      }
+      .card-title { font-size: 17px; font-weight: 700; margin: 0; line-height: 1.35; }
+      .badge {
+        flex: none; font-size: 13px; font-weight: 700; line-height: 1;
+        padding: 6px 10px; border-radius: 999px; border: 1.5px solid;
+        background: transparent; white-space: nowrap;
+      }
+      .gauge { display: block; width: 100%; height: auto; }
+      .tick-label { font-size: 12.5px; fill: var(--faint); font-weight: 600; }
+      .needle { transition: transform .45s cubic-bezier(.34, 1.2, .5, 1); }
+      @media (prefers-reduced-motion: reduce) { .needle { transition: none; } }
+      .value-row {
+        border-top: 1px solid var(--line); margin-top: 2px; padding-top: 12px;
+        display: flex; align-items: baseline; justify-content: center; gap: 6px;
+      }
+      .big-value { font-size: 31px; font-weight: 800; line-height: 1.15; font-variant-numeric: tabular-nums; }
+      .value-suffix { color: var(--faint); font-size: 14px; font-weight: 600; }
+      .scale-labels {
+        display: flex; justify-content: space-between;
+        color: var(--muted); font-size: 13px; margin-top: 4px;
+      }
+      .controls {
+        display: flex; align-items: center; gap: 12px; margin-top: 14px;
+      }
+      .controls label { flex: none; color: var(--muted); font-size: 13px; }
+      .controls input[type="range"] { flex: 1 1 auto; min-width: 0; min-height: 36px; margin: 0; cursor: pointer; }
+      .controls input[type="number"] {
+        flex: none; width: 88px; min-height: 40px; padding: 6px 8px;
+        font: inherit; font-size: 15px; font-variant-numeric: tabular-nums;
+        color: var(--ink); background: var(--input-bg);
+        border: 1px solid var(--line); border-radius: 9px; text-align: right;
+      }
+      .meta-row {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 10px; margin-top: 10px; min-height: 28px;
+      }
+      .status { font-size: 12.5px; font-weight: 600; color: var(--muted); line-height: 1.5; }
+      .status.ok { color: var(--ok); }
+      .status.warn { color: var(--warn); }
+      .restore-auto {
+        flex: none; min-height: 28px; padding: 3px 10px; font-size: 12.5px;
+        border-radius: 999px; background: transparent;
+        color: var(--btn-ghost-ink); border: 1px solid var(--line);
+      }
+      .card-detail { margin: 2px 0 0; color: var(--faint); font-size: 12.5px; line-height: 1.6; }
+      footer.notes {
+        margin-top: 22px; color: var(--muted); font-size: 13.5px; line-height: 1.75;
+        border-top: 1px solid var(--line); padding-top: 16px;
+      }
+      footer.notes h2 { font-size: 16px; color: var(--ink); margin: 18px 0 6px; }
+      footer.notes h2:first-child { margin-top: 0; }
+      footer.notes p { margin: 0 0 8px; }
+      footer.notes strong { color: var(--ink); }
+      .formula-table { width: 100%; border-collapse: collapse; margin: 8px 0 12px; font-size: 13px; }
+      .formula-table th, .formula-table td {
+        border: 1px solid var(--line); padding: 7px 10px; text-align: left; vertical-align: top;
+      }
+      .formula-table th { color: var(--ink); background: var(--input-bg); white-space: nowrap; }
+      .formula-table td.weight { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+      /* Widget: glanceable summary only, no controls. */
+      #widget { display: none; }
+      html[data-hatch-view="widget"] body { background: transparent; padding-bottom: 0; }
+      html[data-hatch-view="widget"] .wrap { display: none; }
+      html[data-hatch-view="widget"] #widget {
+        display: flex; flex-direction: column; height: 100dvh;
+        padding: 16px 24px 12px; overflow: hidden;
+      }
+      .w-title { font-size: 13px; font-weight: 700; color: var(--muted); margin: 0 0 8px; }
+      .w-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; flex: 1; align-content: center; }
+      .w-item .w-name { font-size: 12px; color: var(--muted); line-height: 14px; white-space: nowrap; }
+      .w-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; }
+      .w-item .w-value { font-size: 20px; font-weight: 800; line-height: 24px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .w-item .w-zone { font-size: 12px; line-height: 14px; color: var(--muted); white-space: nowrap; }
+      .w-date { font-size: 11px; color: var(--faint); margin: 8px 0 0; display: none; }
+      html[data-hatch-size="small"] .w-grid,
+      html[data-hatch-size="watch"] .w-grid,
+      html[data-hatch-size="watch_round"] .w-grid { grid-template-columns: 1fr; gap: 2px; }
+      html[data-hatch-size="small"] .w-item,
+      html[data-hatch-size="watch"] .w-item,
+      html[data-hatch-size="watch_round"] .w-item {
+        display: flex; align-items: baseline; gap: 6px;
+      }
+      html[data-hatch-size="small"] .w-item .w-zone,
+      html[data-hatch-size="watch"] .w-item .w-zone,
+      html[data-hatch-size="watch_round"] .w-item .w-zone { display: none; }
+      html[data-hatch-size="small"] .w-item .w-value,
+      html[data-hatch-size="watch"] .w-item .w-value,
+      html[data-hatch-size="watch_round"] .w-item .w-value { font-size: 16px; line-height: 20px; }
+      html[data-hatch-size="large"] .w-item .w-value { font-size: 30px; line-height: 34px; }
+      html[data-hatch-size="large"] .w-date { display: block; }
+    </style>
+  </head>
+  <body>
+    <section id="widget" aria-label="股市四指針摘要">
+      <p class="w-title">股市四指針</p>
+      <div class="w-grid" id="widgetGrid"></div>
+      <p class="w-date" id="widgetDate">初始值 2026-12-16</p>
+    </section>
+    <main class="wrap">
+      <header class="top">
+        <div>
+          <h1>股市相對位置、情緒與槓桿壓力</h1>
+          <p class="subtitle">開啟時自動抓取公開資料更新四張卡：台股／美股為簡化公式評分，美股情緒用 VIX 替代，融資維持率為上市推估。手動調整會保存並覆寫自動值；抓取失敗時保留上次數值並標示。</p>
+        </div>
+        <div class="actions">
+          <button type="button" class="primary" id="refreshBtn">重新抓取資料</button>
+          <button type="button" class="ghost" id="resetBtn">回復初始值</button>
+          <button type="button" class="ghost" id="downloadBtn">下載單一 HTML 檔</button>
+        </div>
+      </header>
+
+      <section class="grid" id="grid" aria-label="四個指針圖"></section>
+
+      <footer class="notes">
+        <h2>資料來源</h2>
+        <p>台股加權指數、S&amp;P 500、VIX 日線來自 <strong>FinMind 免金鑰公開 API</strong>；融資資料來自<strong>證交所網站公開 JSON</strong>（融資融券彙總與每日收盤行情）。兩者都開放跨來源讀取（CORS），所以純前端就能抓，不需要代理或金鑰。免金鑰額度有限，短時間頻繁重新抓取可能被限流，屆時會顯示抓取失敗並保留上次數值。</p>
+
+        <h2>台股／美股簡化評分公式（-100 ~ +100）</h2>
+        <p>只用價格資料計算，<strong>不含評價分位、EPS 修正、籌碼解讀等綜合判斷</strong>，所以和綜合判斷分數會有差距。例如 2026-12-15 簡化公式算出台股 -64、美股 -42，同日綜合判斷為台股 -68、美股 -25。</p>
+        <table class="formula-table">
+          <thead><tr><th>成分</th><th>權重</th><th>換算方式</th></tr></thead>
+          <tbody>
+            <tr><td>52 週位置</td><td class="weight">40%</td><td>（收盤 − 52 週最低）÷（52 週最高 − 52 週最低），0% 對應 -100、100% 對應 +100，線性換算。52 週取最近 252 個交易日的盤中高低點。</td></tr>
+            <tr><td>距 200 日均線乖離</td><td class="weight">30%</td><td>乖離率 = 收盤 ÷ 200 日均線 − 1；乖離 -15% 對應 -100、+15% 對應 +100，超出截斷。</td></tr>
+            <tr><td>近 1／3／6 月報酬</td><td class="weight">各 10%</td><td>以 21／63／126 個交易日前的收盤計算報酬；1 月 ±8%、3 月 ±15%、6 月 ±25% 分別對應 ±100，超出截斷。</td></tr>
+          </tbody>
+        </table>
+        <p>三個成分加權平均後四捨五入為整數。區間邊界值歸入較極端的一側：-75 為「強低檔」、-60 為「相對低檔區」、-25 為「偏低」；+25 為「偏高」、+60 為「相對高檔區」、+75 為「強高檔」，標籤與指針所指色帶段顏色一致。</p>
+
+        <h2>美股情緒：VIX 替代指標（不是 CNN Fear &amp; Greed）</h2>
+        <p>CNN Fear &amp; Greed 官方值純前端抓不到，這張卡改用 <strong>VIX 波動率指數</strong>映射成 0–100：VIX 高代表恐懼、分數低。錨點為 VIX ≤12 → 100、15 → 72、18 → 52、22 → 34、27 → 18、≥35 → 0，錨點之間線性內插。分數區間名稱（極度恐懼／恐懼／中性／貪婪／極度貪婪）只是情緒刻度，不代表 CNN 的數值。</p>
+
+        <h2>台股融資維持率：上市推估值（非官方口徑）</h2>
+        <p>官方全市場口徑沒有每日公開 API，這張卡用證交所公開資料推估：<strong>Σ（每檔融資今日餘額張數 × 1,000 × 收盤價）÷ 融資金額今日餘額</strong>。只含上市公司，不含上櫃、融券擔保品與補繳保證金，因此通常低於官方全市場口徑——例如 2026-12-15 推估 146.62%，官方值為 158.96%。請以趨勢與區間為主，不要把推估值當成官方值。</p>
+
+        <h2>手動覆寫、保存與下載</h2>
+        <p>用滑桿或數字框調整後，該卡進入「手動覆寫」，之後自動抓取不會覆蓋它（狀態列會顯示自動值供對照），按「回復自動」才重新跟隨自動值。數值與上次自動更新結果保存在這台裝置的瀏覽器（localStorage）；「回復初始值」回到內建初始值，下次開啟或重新抓取時再自動更新。下載的單一 HTML 會內嵌目前數值，有網路時開啟自動抓取，離線時顯示內嵌的上次數值並標示抓取失敗。</p>
+        <p>四個指標僅供參考，不構成投資建議；VIX 替代與融資推估只作情緒／槓桿壓力對照，不單獨作為買賣依據。</p>
+      </footer>
+    </main>
+
+    <script id="app-script">
+      (function () {
+        "use strict";
+
+        var REL_COLORS = ["#1e40af", "#0284c7", "#0ea5e9", "#eab308", "#fb923c", "#ea580c", "#b91c1c"];
+        var REL_EDGES = [-100, -75, -60, -25, 25, 60, 75, 100];
+        var REL_ZONES = ["強低檔", "相對低檔區", "偏低", "中性", "偏高", "相對高檔區", "強高檔"];
+        var FIVE_COLORS = ["#b91c1c", "#ea580c", "#eab308", "#65a30d", "#15803d"];
+        var SENTIMENT_ZONES = ["極度恐懼", "恐懼", "中性", "貪婪", "極度貪婪"];
+
+        function relZoneIndex(v) {
+          if (v <= -75) return 0;
+          if (v <= -60) return 1;
+          if (v <= -25) return 2;
+          if (v < 25) return 3;
+          if (v < 60) return 4;
+          if (v < 75) return 5;
+          return 6;
+        }
+        function relTick(v) { return (v > 0 ? "+" : "") + v; }
+
+        var CONFIGS = [
+          {
+            id: "tw", title: "台股加權指數", initial: -68, min: -100, max: 100, step: 1, decimals: 0,
+            ticks: [-100, -60, 0, 60, 100], edges: REL_EDGES, colors: REL_COLORS, zones: REL_ZONES,
+            suffix: "/ 100", scale: ["相對低檔", "中性", "相對高檔"],
+            formatTick: relTick, zoneIndex: relZoneIndex,
+            initialDetail: "初始值 · 綜合判斷（2026-12-16），自動抓取後改為簡化公式分數"
+          },
+          {
+            id: "us", title: "美股 S&P 500", initial: -25, min: -100, max: 100, step: 1, decimals: 0,
+            ticks: [-100, -60, 0, 60, 100], edges: REL_EDGES, colors: REL_COLORS, zones: REL_ZONES,
+            suffix: "/ 100", scale: ["相對低檔", "中性", "相對高檔"],
+            formatTick: relTick, zoneIndex: relZoneIndex,
+            initialDetail: "初始值 · 綜合判斷（2026-12-16），自動抓取後改為簡化公式分數"
+          },
+          {
+            id: "vix", title: "美股情緒（VIX 替代）", initial: 23, min: 0, max: 100, step: 1, decimals: 0,
+            ticks: [0, 25, 50, 75, 100], edges: [0, 25, 45, 56, 76, 100], colors: FIVE_COLORS,
+            zones: SENTIMENT_ZONES,
+            suffix: "/ 100", scale: ["極度恐懼", "中性", "極度貪婪"],
+            formatTick: function (v) { return String(v); },
+            zoneIndex: function (v) {
+              if (v < 25) return 0;
+              if (v < 45) return 1;
+              if (v < 56) return 2;
+              if (v < 76) return 3;
+              return 4;
+            },
+            initialDetail: "初始值 · VIX 25.40（2026-12-15）映射，不是 CNN Fear & Greed"
+          },
+          {
+            id: "margin", title: "台股融資維持率（上市推估）", initial: 158.96, min: 120, max: 190, step: 0.01, decimals: 2,
+            ticks: [120, 140, 155, 170, 190], edges: [120, 130, 145, 160, 175, 190], colors: FIVE_COLORS,
+            zones: ["追繳壓力", "緊張", "警戒", "正常", "寬鬆"],
+            suffix: "", scale: ["追繳壓力", "警戒", "寬鬆"],
+            formatTick: function (v) { return v + "%"; },
+            formatValue: function (v) { return v.toFixed(2) + "%"; },
+            zoneIndex: function (v) {
+              if (v < 130) return 0;
+              if (v < 145) return 1;
+              if (v < 160) return 2;
+              if (v < 175) return 3;
+              return 4;
+            },
+            initialDetail: "初始值 · 官方全市場口徑（2026-12-15），自動抓取後改為上市推估值"
+          }
+        ];
+
+        var STORAGE_KEY = "gu-shi-si-zhi-zhen-tu:v2";
+        var LEGACY_KEY = "gu-shi-si-zhi-zhen-tu:v1";
+        var CX = 160, CY = 152, R = 116;
+        var SHORT_NAMES = { tw: "台股", us: "美股", vix: "VIX 情緒", margin: "融資推估" };
+
+        /* ---------- state ---------- */
+        function defaultState() {
+          var s = { values: {}, manual: {}, meta: {} };
+          CONFIGS.forEach(function (cfg) {
+            s.values[cfg.id] = cfg.initial;
+            s.manual[cfg.id] = false;
+            s.meta[cfg.id] = null;
+          });
+          return s;
+        }
+        function sanitize(raw) {
+          var s = defaultState();
+          if (!raw || typeof raw !== "object") return s;
+          CONFIGS.forEach(function (cfg) {
+            if (typeof raw.values?.[cfg.id] === "number" && isFinite(raw.values[cfg.id])) {
+              s.values[cfg.id] = clamp(cfg, raw.values[cfg.id]);
+            }
+            s.manual[cfg.id] = !!(raw.manual && raw.manual[cfg.id]);
+            var m = raw.meta && raw.meta[cfg.id];
+            if (m && typeof m.autoValue === "number" && isFinite(m.autoValue)) {
+              s.meta[cfg.id] = {
+                autoValue: clamp(cfg, m.autoValue),
+                date: String(m.date || ""),
+                source: String(m.source || ""),
+                detail: String(m.detail || "")
+              };
+            }
+          });
+          return s;
+        }
+        function loadState() {
+          try {
+            var raw = window.localStorage.getItem(STORAGE_KEY);
+            if (raw) return sanitize(JSON.parse(raw));
+          } catch (e) { /* localStorage unavailable (e.g. some file:// setups) */ }
+          if (window.__GAUGE_EMBEDDED_STATE__) return sanitize(window.__GAUGE_EMBEDDED_STATE__);
+          try {
+            var legacy = window.localStorage.getItem(LEGACY_KEY);
+            if (legacy) {
+              var old = JSON.parse(legacy);
+              var s = defaultState();
+              ["tw", "us", "margin"].forEach(function (id) {
+                if (typeof old[id] === "number" && isFinite(old[id])) {
+                  var cfg = CONFIGS.filter(function (c) { return c.id === id; })[0];
+                  s.values[id] = clamp(cfg, old[id]);
+                  s.manual[id] = true; /* user had adjusted it in the manual version */
+                }
+              });
+              return s;
+            }
+          } catch (e) { /* ignore */ }
+          return defaultState();
+        }
+        var state = loadState();
+        function saveState() {
+          try { window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) { /* ignore */ }
+        }
+
+        /* ---------- helpers ---------- */
+        function clamp(cfg, v) {
+          if (!isFinite(v)) return cfg.initial;
+          return Math.min(cfg.max, Math.max(cfg.min, v));
+        }
+        function clampRange(v, lo, hi) { return Math.min(hi, Math.max(lo, v)); }
+        function formatValue(cfg, v) {
+          if (cfg.formatValue) return cfg.formatValue(v);
+          return v.toFixed(cfg.decimals);
+        }
+        function fmtNum(v, digits) {
+          return v.toLocaleString("zh-TW", { minimumFractionDigits: digits, maximumFractionDigits: digits });
+        }
+        function fmtPct(v) { return (v >= 0 ? "+" : "") + v.toFixed(1) + "%"; }
+        function isoDaysAgo(days) {
+          var d = new Date();
+          d.setDate(d.getDate() - days);
+          var m = String(d.getMonth() + 1).padStart(2, "0");
+          var day = String(d.getDate()).padStart(2, "0");
+          return d.getFullYear() + "-" + m + "-" + day;
+        }
+        function fetchJSON(url, timeoutMs) {
+          var ctrl = ("AbortController" in window) ? new AbortController() : null;
+          var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeoutMs || 20000) : null;
+          return fetch(url, { cache: "no-store", signal: ctrl ? ctrl.signal : undefined })
+            .then(function (res) {
+              if (timer) clearTimeout(timer);
+              if (!res.ok) throw new Error("HTTP " + res.status);
+              return res.json();
+            })
+            .catch(function (err) {
+              if (timer) clearTimeout(timer);
+              throw err;
+            });
+        }
+
+        /* ---------- scoring ---------- */
+        function relativeScore(rows) {
+          /* rows: [{date, close, high, low}] ascending */
+          if (rows.length < 252) throw new Error("歷史資料不足");
+          var closes = rows.map(function (r) { return r.close; });
+          var last = closes[closes.length - 1];
+          var window252 = rows.slice(-252);
+          var hi = Math.max.apply(null, window252.map(function (r) { return r.high; }));
+          var lo = Math.min.apply(null, window252.map(function (r) { return r.low; }));
+          var pos = hi > lo ? (last - lo) / (hi - lo) : 0.5;
+          var sPos = (pos * 2 - 1) * 100;
+          var ma200 = closes.slice(-200).reduce(function (a, b) { return a + b; }, 0) / 200;
+          var bias = last / ma200 - 1;
+          var sBias = clampRange(bias / 0.15 * 100, -100, 100);
+          var spans = [[21, 0.08], [63, 0.15], [126, 0.25]];
+          var rets = spans.map(function (sp) {
+            var r = last / closes[closes.length - 1 - sp[0]] - 1;
+            return { ret: r, sub: clampRange(r / sp[1] * 100, -100, 100) };
+          });
+          var sRet = rets.reduce(function (a, r) { return a + r.sub; }, 0) / 3;
+          var total = Math.round(0.4 * sPos + 0.3 * sBias + 0.3 * sRet);
+          return {
+            value: clampRange(total, -100, 100),
+            date: rows[rows.length - 1].date,
+            close: last, pos: pos, bias: bias, rets: rets
+          };
+        }
+        function relativeDetail(sc) {
+          return "收盤 " + fmtNum(sc.close, 2) +
+            " · 52 週位置 " + Math.round(sc.pos * 100) + "%" +
+            " · 距 200 日均線 " + fmtPct(sc.bias * 100) +
+            " · 近 1/3/6 月 " + sc.rets.map(function (r) { return fmtPct(r.ret * 100); }).join(" / ");
+        }
+        var VIX_ANCHORS = [[12, 100], [15, 72], [18, 52], [22, 34], [27, 18], [35, 0]];
+        function vixScore(vix) {
+          if (vix <= VIX_ANCHORS[0][0]) return 100;
+          if (vix >= VIX_ANCHORS[VIX_ANCHORS.length - 1][0]) return 0;
+          for (var i = 0; i < VIX_ANCHORS.length - 1; i++) {
+            var a = VIX_ANCHORS[i], b = VIX_ANCHORS[i + 1];
+            if (vix >= a[0] && vix <= b[0]) {
+              return Math.round(a[1] + (b[1] - a[1]) * (vix - a[0]) / (b[0] - a[0]));
+            }
+          }
+          return 0;
+        }
+
+        /* ---------- data fetchers (open CORS, no key, no proxy) ---------- */
+        var FINMIND = "https://api.finmindtrade.com/api/v4/data";
+        function finmindRows(dataset, dataId, startDate) {
+          var url = FINMIND + "?dataset=" + encodeURIComponent(dataset) +
+            "&data_id=" + encodeURIComponent(dataId) +
+            "&start_date=" + encodeURIComponent(startDate);
+          return fetchJSON(url).then(function (json) {
+            if (!json || !Array.isArray(json.data) || json.data.length === 0) {
+              throw new Error("FinMind 無資料");
+            }
+            return json.data;
+          });
+        }
+        function fetchTw() {
+          return finmindRows("TaiwanStockPrice", "TAIEX", isoDaysAgo(560)).then(function (data) {
+            var rows = data
+              .filter(function (r) { return r.close > 0; })
+              .map(function (r) { return { date: r.date, close: r.close, high: r.max || r.close, low: r.min || r.close }; })
+              .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+            var sc = relativeScore(rows);
+            return { value: sc.value, date: sc.date, source: "FinMind 加權指數日線", detail: relativeDetail(sc) };
+          });
+        }
+        function fetchUs() {
+          return finmindRows("USStockPrice", "^GSPC", isoDaysAgo(560)).then(function (data) {
+            var rows = data
+              .filter(function (r) { return r.Close > 0; })
+              .map(function (r) { return { date: r.date, close: r.Close, high: r.High || r.Close, low: r.Low || r.Close }; })
+              .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+            var sc = relativeScore(rows);
+            return { value: sc.value, date: sc.date, source: "FinMind S&P 500 日線", detail: relativeDetail(sc) };
+          });
+        }
+        function fetchVix() {
+          return finmindRows("USStockPrice", "^VIX", isoDaysAgo(45)).then(function (data) {
+            var rows = data.filter(function (r) { return r.Close > 0; })
+              .sort(function (a, b) { return a.date < b.date ? -1 : 1; });
+            if (!rows.length) throw new Error("VIX 無資料");
+            var last = rows[rows.length - 1];
+            return {
+              value: vixScore(last.Close), date: last.date, source: "FinMind VIX 日線",
+              detail: "VIX 收盤 " + fmtNum(last.Close, 2) + "（高 = 恐懼）→ 映射分數 " + vixScore(last.Close) + "，不是 CNN Fear & Greed"
+            };
+          });
+        }
+        function taipeiYmd(offsetDays) {
+          var parts = {};
+          new Intl.DateTimeFormat("en-US", {
+            timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit"
+          }).formatToParts(new Date()).forEach(function (p) { parts[p.type] = p.value; });
+          var d = new Date(parts.year + "-" + parts.month + "-" + parts.day + "T00:00:00Z");
+          d.setUTCDate(d.getUTCDate() + (offsetDays || 0));
+          return d.toISOString().slice(0, 10).replace(/-/g, "");
+        }
+        function twseNum(s) {
+          var v = parseFloat(String(s).replace(/,/g, ""));
+          return isFinite(v) ? v : NaN;
+        }
+        function fetchMargin() {
+          var TWSE = "https://www.twse.com.tw/rwd/zh";
+          function tryDate(offset) {
+            if (offset < -10) return Promise.reject(new Error("找不到近期融資資料"));
+            var ymd = taipeiYmd(offset);
+            var msUrl = TWSE + "/marginTrading/MI_MARGN?date=" + ymd + "&selectType=MS&response=json";
+            return fetchJSON(msUrl).then(function (ms) {
+              if (!ms || ms.stat !== "OK" || !ms.tables || !ms.tables[0]) return tryDate(offset - 1);
+              var money = NaN;
+              ms.tables[0].data.forEach(function (row) {
+                if (String(row[0]).indexOf("融資金額") >= 0) money = twseNum(row[5]) * 1000; /* 仟元 → 元 */
+              });
+              if (!(money > 0)) return tryDate(offset - 1);
+              var allUrl = TWSE + "/marginTrading/MI_MARGN?date=" + ymd + "&selectType=ALL&response=json";
+              var priceUrl = TWSE + "/afterTrading/MI_INDEX?date=" + ymd + "&type=ALLBUT0999&response=json";
+              return Promise.all([fetchJSON(allUrl), fetchJSON(priceUrl)]).then(function (res) {
+                var marginJson = res[0], priceJson = res[1];
+                if (!marginJson || marginJson.stat !== "OK" || !priceJson || priceJson.stat !== "OK") {
+                  throw new Error("證交所資料不完整");
+                }
+                var prices = {};
+                (priceJson.tables || []).forEach(function (t) {
+                  var f = t.fields || [];
+                  var ci = f.indexOf("證券代號"), pi = f.indexOf("收盤價");
+                  if (ci < 0 || pi < 0) return;
+                  (t.data || []).forEach(function (row) {
+                    var p = twseNum(row[pi]);
+                    if (p > 0) prices[String(row[ci]).trim()] = p;
+                  });
+                });
+                var collateral = 0, totalLots = 0, matchedLots = 0;
+                (marginJson.tables || []).forEach(function (t) {
+                  var f = t.fields || [];
+                  if (f[0] !== "代號" || f[6] !== "今日餘額") return;
+                  (t.data || []).forEach(function (row) {
+                    var lots = twseNum(row[6]);
+                    if (!(lots > 0)) return;
+                    totalLots += lots;
+                    var p = prices[String(row[0]).trim()];
+                    if (p > 0) { collateral += lots * 1000 * p; matchedLots += lots; }
+                  });
+                });
+                if (!(collateral > 0) || totalLots === 0 || matchedLots / totalLots < 0.9) {
+                  throw new Error("推估覆蓋率不足");
+                }
+                var ratio = collateral / money * 100;
+                var date = ymd.slice(0, 4) + "-" + ymd.slice(4, 6) + "-" + ymd.slice(6, 8);
+                return {
+                  value: Math.round(ratio * 100) / 100, date: date,
+                  source: "證交所公開資料推估",
+                  detail: "擔保品市值約 " + fmtNum(Math.round(collateral / 1e8), 0) + " 億 ÷ 融資金額 " +
+                    fmtNum(Math.round(money / 1e8), 0) + " 億 · 上市逐檔推估，非官方口徑"
+                };
+              });
+            });
+          }
+          return tryDate(0);
+        }
+        var FETCHERS = { tw: fetchTw, us: fetchUs, vix: fetchVix, margin: fetchMargin };
+
+        /* ---------- gauge rendering ---------- */
+        function polar(angleDeg, radius) {
+          var rad = (angleDeg * Math.PI) / 180;
+          return [CX + radius * Math.cos(rad), CY - radius * Math.sin(rad)];
+        }
+        function valueAngle(cfg, v) {
+          return 180 - ((v - cfg.min) / (cfg.max - cfg.min)) * 180;
+        }
+        function arcPath(a1, a2, radius) {
+          var p1 = polar(a1, radius), p2 = polar(a2, radius);
+          return "M " + p1[0].toFixed(2) + " " + p1[1].toFixed(2) +
+                 " A " + radius + " " + radius + " 0 0 1 " + p2[0].toFixed(2) + " " + p2[1].toFixed(2);
+        }
+        function svgEl(tag, attrs) {
+          var el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+          for (var k in attrs) el.setAttribute(k, attrs[k]);
+          return el;
+        }
+
+        var grid = document.getElementById("grid");
+        var widgetGrid = document.getElementById("widgetGrid");
+        var widgetDate = document.getElementById("widgetDate");
+        var cards = {};
+
+        function updateWidgetDate() {
+          var dates = CONFIGS.map(function (c) { return state.meta[c.id] && state.meta[c.id].date; })
+            .filter(Boolean).sort();
+          widgetDate.textContent = dates.length
+            ? "資料日 " + dates[dates.length - 1] + " · 自動抓取"
+            : "初始值 2026-12-16";
+        }
+
+        CONFIGS.forEach(function (cfg) {
+          var card = document.createElement("article");
+          card.className = "card";
+
+          var head = document.createElement("div");
+          head.className = "card-head";
+          var title = document.createElement("h2");
+          title.className = "card-title";
+          title.textContent = cfg.title;
+          var badge = document.createElement("span");
+          badge.className = "badge";
+          head.appendChild(title);
+          head.appendChild(badge);
+          card.appendChild(head);
+
+          var svg = svgEl("svg", {
+            "class": "gauge", viewBox: "0 0 320 186", role: "img",
+            "aria-label": cfg.title + "指針圖"
+          });
+          for (var i = 0; i < cfg.colors.length; i++) {
+            var a1 = valueAngle(cfg, cfg.edges[i]);
+            var a2 = valueAngle(cfg, cfg.edges[i + 1]);
+            var gap = 0.9;
+            svg.appendChild(svgEl("path", {
+              d: arcPath(a1 - gap, a2 + gap, R),
+              fill: "none", stroke: cfg.colors[i],
+              "stroke-width": 30, "stroke-linecap": "butt"
+            }));
+          }
+          cfg.ticks.forEach(function (t) {
+            var p = polar(valueAngle(cfg, t), R - 34);
+            var text = svgEl("text", {
+              x: p[0].toFixed(1), y: (p[1] + 4).toFixed(1),
+              "text-anchor": "middle", "class": "tick-label"
+            });
+            text.textContent = cfg.formatTick(t);
+            svg.appendChild(text);
+          });
+          var needle = svgEl("g", { "class": "needle" });
+          needle.style.transformOrigin = CX + "px " + CY + "px";
+          needle.appendChild(svgEl("line", {
+            x1: CX, y1: CY + 14, x2: CX, y2: CY - R + 22,
+            stroke: "var(--ink)", "stroke-width": 3.5, "stroke-linecap": "round"
+          }));
+          svg.appendChild(needle);
+          svg.appendChild(svgEl("circle", {
+            cx: CX, cy: CY, r: 9, fill: "var(--card)",
+            stroke: "var(--ink)", "stroke-width": 3
+          }));
+          card.appendChild(svg);
+
+          var valueRow = document.createElement("div");
+          valueRow.className = "value-row";
+          var big = document.createElement("span");
+          big.className = "big-value";
+          valueRow.appendChild(big);
+          if (cfg.suffix) {
+            var suffix = document.createElement("span");
+            suffix.className = "value-suffix";
+            suffix.textContent = cfg.suffix;
+            valueRow.appendChild(suffix);
+          }
+          card.appendChild(valueRow);
+
+          var scale = document.createElement("div");
+          scale.className = "scale-labels";
+          cfg.scale.forEach(function (s) {
+            var span = document.createElement("span");
+            span.textContent = s;
+            scale.appendChild(span);
+          });
+          card.appendChild(scale);
+
+          var controls = document.createElement("div");
+          controls.className = "controls";
+          var label = document.createElement("label");
+          label.textContent = "手動調整";
+          label.htmlFor = cfg.id + "-range";
+          var range = document.createElement("input");
+          range.type = "range";
+          range.id = cfg.id + "-range";
+          range.min = cfg.min; range.max = cfg.max; range.step = cfg.step;
+          range.setAttribute("aria-label", cfg.title + "滑桿");
+          var number = document.createElement("input");
+          number.type = "number";
+          number.min = cfg.min; number.max = cfg.max; number.step = cfg.step;
+          number.setAttribute("aria-label", cfg.title + "數值");
+          controls.appendChild(label);
+          controls.appendChild(range);
+          controls.appendChild(number);
+          card.appendChild(controls);
+
+          var metaRow = document.createElement("div");
+          metaRow.className = "meta-row";
+          var status = document.createElement("span");
+          status.className = "status";
+          status.setAttribute("aria-live", "polite");
+          var restoreBtn = document.createElement("button");
+          restoreBtn.type = "button";
+          restoreBtn.className = "restore-auto";
+          restoreBtn.textContent = "回復自動";
+          restoreBtn.style.display = "none";
+          metaRow.appendChild(status);
+          metaRow.appendChild(restoreBtn);
+          card.appendChild(metaRow);
+
+          var detail = document.createElement("p");
+          detail.className = "card-detail";
+          card.appendChild(detail);
+
+          grid.appendChild(card);
+
+          var wItem = document.createElement("div");
+          wItem.className = "w-item";
+          var wName = document.createElement("div");
+          wName.className = "w-name";
+          var wDot = document.createElement("span");
+          wDot.className = "w-dot";
+          wName.appendChild(wDot);
+          wName.appendChild(document.createTextNode(SHORT_NAMES[cfg.id] || cfg.title));
+          var wValue = document.createElement("div");
+          wValue.className = "w-value";
+          var wZone = document.createElement("div");
+          wZone.className = "w-zone";
+          wItem.appendChild(wName);
+          wItem.appendChild(wValue);
+          wItem.appendChild(wZone);
+          widgetGrid.appendChild(wItem);
+
+          var ui = {
+            cfg: cfg, badge: badge, big: big, needle: needle, range: range,
+            number: number, status: status, detail: detail, restoreBtn: restoreBtn,
+            svg: svg, wValue: wValue, wDot: wDot, wZone: wZone
+          };
+          cards[cfg.id] = ui;
+
+          range.addEventListener("input", function () {
+            setManual(cfg, parseFloat(range.value), range);
+          });
+          number.addEventListener("input", function () {
+            if (number.value === "") return;
+            setManual(cfg, parseFloat(number.value), number);
+          });
+          number.addEventListener("change", function () {
+            if (number.value === "") { renderValue(cfg, null); return; }
+            setManual(cfg, parseFloat(number.value), null);
+          });
+          restoreBtn.addEventListener("click", function () {
+            state.manual[cfg.id] = false;
+            var m = state.meta[cfg.id];
+            if (m) {
+              state.values[cfg.id] = m.autoValue;
+              renderValue(cfg, null);
+              setStatus(cfg, "自動值 · 資料日 " + m.date + " · " + m.source, "ok");
+              detail.textContent = m.detail;
+              restoreBtn.style.display = "none";
+              saveState();
+            } else {
+              saveState();
+              refreshCard(cfg);
+            }
+          });
+
+          /* initial paint from stored / embedded / initial values */
+          renderValue(cfg, null);
+          var meta = state.meta[cfg.id];
+          detail.textContent = meta ? meta.detail : cfg.initialDetail;
+          if (state.manual[cfg.id]) {
+            restoreBtn.style.display = "";
+            setStatus(cfg, manualStatusText(cfg), "");
+          } else if (meta) {
+            setStatus(cfg, "上次自動更新 · 資料日 " + meta.date + " · " + meta.source, "ok");
+          } else {
+            setStatus(cfg, "顯示初始值，準備自動抓取…", "");
+          }
+        });
+        updateWidgetDate();
+
+        function renderValue(cfg, sourceInput) {
+          var ui = cards[cfg.id];
+          var v = clamp(cfg, state.values[cfg.id]);
+          state.values[cfg.id] = v;
+          var zi = cfg.zoneIndex(v);
+          var color = cfg.colors[zi];
+          ui.badge.textContent = cfg.zones[zi];
+          ui.badge.style.color = color;
+          ui.badge.style.borderColor = color;
+          ui.big.textContent = formatValue(cfg, v);
+          ui.big.style.color = color;
+          ui.wValue.textContent = formatValue(cfg, v);
+          ui.wDot.style.background = color;
+          ui.wZone.textContent = cfg.zones[zi];
+          ui.range.style.accentColor = color;
+          var deg = ((v - cfg.min) / (cfg.max - cfg.min)) * 180 - 90;
+          ui.needle.style.transform = "rotate(" + deg.toFixed(2) + "deg)";
+          if (sourceInput !== ui.range) ui.range.value = v;
+          if (sourceInput !== ui.number) ui.number.value = v.toFixed(cfg.decimals);
+          ui.svg.setAttribute("aria-label", cfg.title + " " + formatValue(cfg, v) + "，" + cfg.zones[zi]);
+        }
+        function setStatus(cfg, text, kind) {
+          var el = cards[cfg.id].status;
+          el.textContent = text;
+          el.className = "status" + (kind ? " " + kind : "");
+        }
+        function manualStatusText(cfg) {
+          var m = state.meta[cfg.id];
+          if (m) {
+            return "手動覆寫中 · 自動值 " + formatValue(cfg, m.autoValue) + "（資料日 " + m.date + "）";
+          }
+          return "手動覆寫中（已保存）";
+        }
+        function setManual(cfg, v, sourceInput) {
+          if (!isFinite(v)) return;
+          state.values[cfg.id] = clamp(cfg, v);
+          state.manual[cfg.id] = true;
+          renderValue(cfg, sourceInput);
+          cards[cfg.id].restoreBtn.style.display = "";
+          setStatus(cfg, manualStatusText(cfg), "");
+          saveState();
+        }
+
+        /* ---------- auto refresh ---------- */
+        var refreshing = false;
+        function refreshCard(cfg) {
+          var ui = cards[cfg.id];
+          if (!state.manual[cfg.id]) setStatus(cfg, "自動抓取中…", "");
+          return FETCHERS[cfg.id]().then(function (result) {
+            state.meta[cfg.id] = {
+              autoValue: clamp(cfg, result.value),
+              date: result.date, source: result.source, detail: result.detail
+            };
+            if (state.manual[cfg.id]) {
+              setStatus(cfg, manualStatusText(cfg), "");
+            } else {
+              state.values[cfg.id] = state.meta[cfg.id].autoValue;
+              renderValue(cfg, null);
+              ui.detail.textContent = result.detail;
+              setStatus(cfg, "自動更新成功 · 資料日 " + result.date + " · " + result.source, "ok");
+            }
+            saveState();
+            updateWidgetDate();
+          }).catch(function () {
+            var m = state.meta[cfg.id];
+            if (state.manual[cfg.id]) {
+              setStatus(cfg, "本次自動更新失敗，顯示手動值" +
+                (m ? "（上次自動資料日 " + m.date + "）" : ""), "warn");
+            } else if (m) {
+              setStatus(cfg, "本次自動更新失敗，顯示上次數值（資料日 " + m.date + "）", "warn");
+            } else {
+              setStatus(cfg, state.values[cfg.id] === cfg.initial
+                ? "本次自動更新失敗，顯示初始值"
+                : "本次自動更新失敗，顯示上次數值", "warn");
+            }
+          });
+        }
+        function refreshAll() {
+          if (refreshing) return Promise.resolve();
+          refreshing = true;
+          var btn = document.getElementById("refreshBtn");
+          btn.disabled = true;
+          btn.textContent = "抓取中…";
+          return Promise.all(CONFIGS.map(refreshCard)).then(function () {
+            refreshing = false;
+            btn.disabled = false;
+            btn.textContent = "重新抓取資料";
+          });
+        }
+        document.getElementById("refreshBtn").addEventListener("click", refreshAll);
+
+        document.getElementById("resetBtn").addEventListener("click", function () {
+          CONFIGS.forEach(function (cfg) {
+            state.values[cfg.id] = cfg.initial;
+            state.manual[cfg.id] = false;
+            state.meta[cfg.id] = null;
+            renderValue(cfg, null);
+            cards[cfg.id].detail.textContent = cfg.initialDetail;
+            cards[cfg.id].restoreBtn.style.display = "none";
+            setStatus(cfg, "已回復初始值（重新抓取或下次開啟時自動更新）", "");
+          });
+          saveState();
+          updateWidgetDate();
+        });
+
+        document.getElementById("downloadBtn").addEventListener("click", function () {
+          var clone = document.documentElement.cloneNode(true);
+          clone.removeAttribute("data-hatch-target");
+          clone.removeAttribute("data-hatch-view");
+          clone.removeAttribute("data-hatch-widget");
+          clone.removeAttribute("data-hatch-instance");
+          clone.removeAttribute("data-hatch-size");
+          var gridClone = clone.querySelector("#grid");
+          if (gridClone) gridClone.innerHTML = "";
+          var widgetClone = clone.querySelector("#widgetGrid");
+          if (widgetClone) widgetClone.innerHTML = "";
+          var refreshClone = clone.querySelector("#refreshBtn");
+          if (refreshClone) { refreshClone.disabled = false; refreshClone.textContent = "重新抓取資料"; }
+          var embedded = clone.querySelector("#embedded-state");
+          if (!embedded) {
+            embedded = document.createElement("script");
+            embedded.id = "embedded-state";
+            var appScript = clone.querySelector("#app-script");
+            appScript.parentNode.insertBefore(embedded, appScript);
+          }
+          embedded.textContent = "window.__GAUGE_EMBEDDED_STATE__ = " +
+            JSON.stringify(state).replace(/</g, "\\u003c") + ";";
+          var html = "<!doctype html>\n" + clone.outerHTML;
+          var blob = new Blob([html], { type: "text/html;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = "股市四指針圖.html";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        });
+
+        /* auto-fetch on open */
+        refreshAll();
+      })();
+    </script>
+  </body>
+</html>
